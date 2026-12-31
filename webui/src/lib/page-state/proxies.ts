@@ -136,39 +136,21 @@ export function resolveProxyApiName(proxies: ClashProxyMap | null, name: string)
   return Object.prototype.hasOwnProperty.call(proxies || {}, name) ? name : undefined;
 }
 
-export interface ProviderNodeIndex {
-  nodesByProvider: ReadonlyMap<string, ReadonlySet<string>>;
-  uniqueProviderByNode: ReadonlyMap<string, string | null>;
-}
-
-// Rebuild for each provider snapshot, including snapshots merged into the same object.
-export function buildProviderNodeIndex(providers: ClashProxyProviderMap | null): ProviderNodeIndex {
-  const nodesByProvider = new Map<string, Set<string>>();
-  const uniqueProviderByNode = new Map<string, string | null>();
-  for (const [providerName, provider] of Object.entries(providers || {})) {
-    const names = new Set((provider.proxies || []).map((node) => node.name));
-    nodesByProvider.set(providerName, names);
-    if (provider.vehicleType.toLowerCase() === "compatible") continue;
-    for (const name of names) {
-      uniqueProviderByNode.set(name, uniqueProviderByNode.has(name) ? null : providerName);
-    }
-  }
-  return { nodesByProvider, uniqueProviderByNode };
-}
-
-export function resolveProxyTestTarget(proxies: ClashProxyMap | null, providers: ClashProxyProviderMap | null, name: string, contextName?: string, providerName?: string, providerIndex?: ProviderNodeIndex) {
+export function resolveProxyTestTarget(proxies: ClashProxyMap | null, providers: ClashProxyProviderMap | null, name: string, contextName?: string, providerName?: string) {
   const declaredProvider = providerName ?? proxies?.[name]?.["provider-name"];
   if (declaredProvider) {
-    const exists = (providerIndex ?? buildProviderNodeIndex(providers)).nodesByProvider.get(declaredProvider)?.has(name);
+    const exists = providers?.[declaredProvider]?.proxies?.some((node) => node.name === name);
     return exists
       ? { name, apiName: name, providerName: declaredProvider, contextName }
       : { name, providerName: declaredProvider, contextName };
   }
   const apiName = resolveProxyApiName(proxies, name);
   if (apiName) return { name, apiName, contextName };
-  const matchedProvider = (providerIndex ?? buildProviderNodeIndex(providers)).uniqueProviderByNode.get(name);
-  return matchedProvider !== undefined && matchedProvider !== null
-    ? { name, apiName: name, providerName: matchedProvider, contextName }
+  const matches = Object.entries(providers || {}).filter(([, provider]) =>
+    provider.vehicleType.toLowerCase() !== "compatible" && provider.proxies?.some((node) => node.name === name),
+  );
+  return matches.length === 1
+    ? { name, apiName: name, providerName: matches[0][0], contextName }
     : { name, contextName };
 }
 

@@ -6,8 +6,8 @@
   import { Activity, ArrowUpDown, ChevronRight, Clock3, RefreshCw, ArrowUpNarrowWide, Timer, X } from "@lucide/svelte";
   import Select from "$lib/components/common/Select.svelte";
   import ProxyNodeTile from "$lib/components/shared/ProxyNodeTile.svelte";
-  import { clashApi, stores } from "$lib/api";
-  import type { ClashProxyMap, ClashProxyProviderMap } from "$lib/api";
+  import { clashApi, stores, actions } from "$lib/api";
+  import type { ClashProxyMap, ClashProxyProviderMap, ProxyMode } from "$lib/api";
   import { classifyConnectionError } from "$lib/api/error-utils";
   import KernelAuthNotice from "$lib/components/shared/KernelAuthNotice.svelte";
   import NoticeBanner from "$lib/components/common/NoticeBanner.svelte";
@@ -16,7 +16,6 @@
   import { formatBytes } from "$lib/utils";
   import {
     buildProxyDetailMap,
-    buildProviderNodeIndex,
     formatProviderExpireDate as formatDate,
     getLatencyStyle,
     groupNames as resolveGroupNames,
@@ -48,7 +47,6 @@
   let proxies = $state<ClashProxyMap | null>(null);
   let proxyDetails = $state<ClashProxyMap>({});
   let providers = $state<ClashProxyProviderMap | null>(null);
-  let providerNodeIndex = $state(buildProviderNodeIndex(null));
   const currentMode = stores.currentMode;
   let modeSelectValue = $state<ClashMode>("rule");
   let currentView = $state<ViewType>("proxies");
@@ -90,13 +88,8 @@
     { value: "direct", label: "直连" },
   ];
 
-  function resolveTestTarget(name: string, contextName?: string, providerName?: string): ProxyTestTarget {
-    return resolveProxyTestTarget(proxies, providers, name, contextName, providerName, providerNodeIndex);
-  }
-
   function readNodeLatency(name: string, providerName?: string): number {
-    if (providerName !== undefined) return readNodeTestLatency(testState, name, providerName);
-    const target = resolveTestTarget(name, undefined, providerName);
+    const target = resolveProxyTestTarget(proxies, providers, name, undefined, providerName);
     return readNodeTestLatency(testState, name, target.providerName);
   }
 
@@ -107,13 +100,13 @@
   }
 
   function nodeFailed(name: string, providerName?: string): boolean {
-    const target = resolveTestTarget(name, undefined, providerName);
+    const target = resolveProxyTestTarget(proxies, providers, name, undefined, providerName);
     return isNodeTestFailed(testState, name, target.providerName);
   }
 
   function groupResult(groupName: string) {
     const name = proxies?.[groupName]?.now;
-    const target = name ? resolveTestTarget(name) : undefined;
+    const target = name ? resolveProxyTestTarget(proxies, providers, name) : undefined;
     return target ? readNodeTestResult(testState, target.name, target.providerName) : undefined;
   }
 
@@ -168,7 +161,7 @@
   }
 
   function isNodeTesting(name: string, providerName?: string): boolean {
-    return testTargetNames(resolveTestTarget(name, undefined, providerName)).some((key) => Boolean(testingNodes[key]));
+    return testTargetNames(resolveProxyTestTarget(proxies, providers, name, undefined, providerName)).some((key) => Boolean(testingNodes[key]));
   }
 
   function testStart(owner: string, targets: ProxyTestTarget[]): boolean {
@@ -213,10 +206,8 @@
 
   let loadSequence = 0;
   let disposed = false;
-  let mutationInFlight = false;
 
   async function loadData(background = false) {
-    if (disposed || mutationInFlight) return;
     const sequence = ++loadSequence;
     const revision = testState.revision;
     try {
@@ -226,11 +217,7 @@
       proxies = syncRecord(proxies, proxyData);
       proxyDetails = syncRecord(proxyDetails, buildProxyDetailMap(proxyData, providerData));
       providers = syncRecord(providers, providerData);
-      providerNodeIndex = buildProviderNodeIndex(providerData);
-      if (configData?.mode) {
-        currentMode.set(configData.mode as ClashMode);
-        modeSelectValue = configData.mode as ClashMode;
-      }
+      if (configData?.mode && !switchingMode) modeSelectValue = configData.mode as ClashMode;
       testState = seedProxyTestState(testState, proxyData, providerData, revision);
       proxyTestUrl = resolveProxyTestUrl(loadHomeLayoutSettings().proxyTestUrl.trim(), configData);
     } catch (e) {
@@ -262,50 +249,42 @@
   }
 
   async function switchMode(mode: ClashMode) {
-    modeSelectValue = $currentMode;
-    if (disposed || mode === $currentMode || switchingMode || selectingGroup || updatingProvider) return;
+    if (mode === $currentMode || switchingMode) return;
     switchingMode = true;
-    mutationInFlight = true;
-    loadSequence++;
     try {
       error = "";
       errorReason = "";
-      await clashApi.setMode(mode);
+      await actions.switchClashMode(mode as ProxyMode);
+      modeSelectValue = mode;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       errorReason = "";
       error = `切换模式失败: ${message}`;
       modeSelectValue = $currentMode;
     } finally {
-      mutationInFlight = false;
-      await loadData(true);
       switchingMode = false;
     }
   }
 
   async function selectNode(groupName: string, nodeName: string) {
     const group = proxies?.[groupName];
-    if (disposed || !group || group.type !== "Selector" || group.now === nodeName || selectingGroup || switchingMode || updatingProvider) return;
+    if (!group || group.type !== "Selector" || group.now === nodeName || selectingGroup) return;
     selectingGroup = groupName;
-    mutationInFlight = true;
-    loadSequence++;
     try {
       error = "";
       errorReason = "";
       await clashApi.setOutbound(groupName, nodeName);
+      proxies = proxies ? { ...proxies, [groupName]: { ...group, now: nodeName } } : proxies;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       errorReason = "";
       error = `切换策略失败: ${message}`;
     } finally {
-      mutationInFlight = false;
-      await loadData(true);
       selectingGroup = null;
     }
   }
 
   async function runNodeTest(target: ProxyTestTarget): Promise<NodeTestResult> {
-    if (disposed) return { name: target.name, status: "error", delay: 0, message: "页面已关闭", target };
     if (!target.apiName) {
       return {
         name: target.name,
@@ -334,7 +313,7 @@
     let nextIndex = 0;
 
     async function worker() {
-      while (!disposed && nextIndex < targets.length) {
+      while (nextIndex < targets.length) {
         const target = targets[nextIndex++];
         const result = await runNodeTest(target);
         results.push(result);
@@ -354,11 +333,11 @@
   }
 
   function groupTargets(groupName: string): ProxyTestTarget[] {
-    return groupNodes(groupName).map((node) => resolveTestTarget(node.name, groupName));
+    return groupNodes(groupName).map((node) => resolveProxyTestTarget(proxies, providers, node.name, groupName));
   }
 
   function providerTargets(providerName: string): ProxyTestTarget[] {
-    return (providers?.[providerName]?.proxies || []).map((node) => resolveTestTarget(node.name, providerName, providerName));
+    return (providers?.[providerName]?.proxies || []).map((node) => resolveProxyTestTarget(proxies, providers, node.name, providerName, providerName));
   }
 
   function targetsAreTesting(targets: ProxyTestTarget[]): boolean {
@@ -429,21 +408,18 @@
 
   async function updateProvider(event: MouseEvent, name: string) {
     event.stopPropagation();
-    if (disposed || updatingProvider || switchingMode || selectingGroup || targetsAreTesting(providerTargets(name)) || Object.keys(testingOwners).length > 0) return;
+    if (updatingProvider || switchingMode || selectingGroup || targetsAreTesting(providerTargets(name)) || Object.keys(testingOwners).length > 0) return;
     updatingProvider = name;
-    mutationInFlight = true;
-    loadSequence++;
     try {
       error = "";
       errorReason = "";
       await clashApi.updateProxyProvider(name);
+      await loadData();
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       errorReason = "";
       error = `更新 Provider 失败: ${message}`;
     } finally {
-      mutationInFlight = false;
-      await loadData(true);
       updatingProvider = null;
     }
   }
@@ -468,7 +444,7 @@
   async function testProviderNode(event: MouseEvent, providerName: string, nodeName: string) {
     if (updatingProvider || switchingMode || selectingGroup) return;
     const owner = `provider-node:${providerName}:${nodeName}`;
-    await testSingleNode(event, owner, resolveTestTarget(nodeName, providerName, providerName));
+    await testSingleNode(event, owner, resolveProxyTestTarget(proxies, providers, nodeName, providerName, providerName));
   }
 
   onMount(() => {
@@ -511,7 +487,7 @@
     <section in:fly={{ y: 10, duration: 220, easing: cubicOut }} class="bg-white dark:bg-zinc-900 border border-slate-300 dark:border-zinc-700 p-3 transition-colors rounded-xl">
       <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2 items-center">
         <div class="max-w-40">
-          <Select id="proxy-mode" options={modeOptions} bind:value={modeSelectValue} disabled={loading || switchingMode || selectingGroup !== null || updatingProvider !== null} onchange={(value) => switchMode(value as ClashMode)} />
+          <Select id="proxy-mode" options={modeOptions} bind:value={modeSelectValue} disabled={loading || switchingMode} onchange={(value) => switchMode(value as ClashMode)} />
         </div>
         <div class="flex font-bold text-sm">
           <button
@@ -666,7 +642,7 @@
                               class="inline-flex items-center justify-center w-7 h-7 border border-slate-300 dark:border-zinc-700 text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-60
                             rounded-lg"
                               onclick={(event) => updateProvider(event, name)}
-                              disabled={providerIsBusy(name) || Object.keys(testingOwners).length > 0 || updatingProvider !== null || switchingMode || selectingGroup !== null}
+                              disabled={providerIsBusy(name) || Object.keys(testingOwners).length > 0}
                               title="更新 Provider"
                             >
                               <RefreshCw size={14} class={updatingProvider === name ? "animate-spin" : ""} />
@@ -782,7 +758,7 @@
             {@const selected = group?.now === node.name}
             {@const nodeOwner = `node:${openedGroup}:${node.name}`}
             {@const nodeTesting = isNodeTesting(node.name)}
-            {@const target = resolveTestTarget(node.name, openedGroup)}
+            {@const target = resolveProxyTestTarget(proxies, providers, node.name, openedGroup)}
 
             <div class="min-w-0" animate:flip={{ duration: 280, easing: quintOut }}>
               <ProxyNodeTile
@@ -790,7 +766,7 @@
                 type={node.type}
                 latency={readNodeLatency(node.name)}
                 selected={!!selected}
-                selectable={group?.type === "Selector" && !selectingGroup && !switchingMode && !updatingProvider}
+                selectable={group?.type === "Selector" && !selectingGroup}
                 testing={nodeTesting}
                 failed={nodeFailed(node.name)}
                 testable={Boolean(target.apiName)}
@@ -851,7 +827,7 @@
 
           {#each provider?.proxies || [] as item, index (`${openedProvider}:${item.name}:${index}`)}
             {@const nodeTesting = isNodeTesting(item.name, openedProvider)}
-            {@const target = resolveTestTarget(item.name, openedProvider, openedProvider)}
+            {@const target = resolveProxyTestTarget(proxies, providers, item.name, openedProvider, openedProvider)}
 
             <ProxyNodeTile
               name={item.name}

@@ -27,12 +27,7 @@ export function createBoxConfigAccessor(configPort: ConfigPort) {
 
   async function updateBoxConfigValues(updates: Record<string, string>): Promise<void> {
     try {
-      if (configPort.updateBoxConfigValues) {
-        await configPort.updateBoxConfigValues(updates);
-        cachedContent = null;
-        return;
-      }
-      let content = await configPort.readBoxConfig();
+      let content = await getBoxConfigRaw();
 
       for (const [key, value] of Object.entries(updates)) {
         content = upsertConfigValue(content, key, value);

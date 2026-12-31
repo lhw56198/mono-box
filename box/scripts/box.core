@@ -1,0 +1,22 @@
+#!/system/bin/sh
+# Official MetaCubeX/mihomo v1.19.36 release, GitHub asset digests.
+core_spec() {
+    case "$1" in
+        arm64-v8a) CORE_FILE="mihomo-android-arm64-v8-v1.19.36.gz"; CORE_GZ_SHA="940699606b2e00110db6190615cac44201b7bc58ad3dac9bf5e0466a112782e2"; CORE_SHA="c6ed981640f62fe43befc6c455558c1b594869ee152199764465ef9b660f0f40" ;;
+        *) return 1 ;;
+    esac
+}
+hash_file() {
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+    else busybox sha256sum "$1" | awk '{print $1}'; fi
+}
+verify_core() {
+    core_spec "$(getprop ro.product.cpu.abi)" || return 1
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    local actual list
+    actual="$(hash_file "$1")"
+    [ "${#actual}" = 64 ] || return 1
+    [ "$actual" = "$CORE_SHA" ] && return 0
+    list="/data/adb/box/bin/.official-sha256"
+    [ "$1" = /data/adb/box/bin/mihomo ] && [ -f "$list" ] && [ ! -L "$list" ] && grep -Fxq "$actual" "$list"
+}

@@ -1,0 +1,53 @@
+#!/system/bin/sh
+# Parse a restricted set of values as data, never source user configuration.
+config_value() {
+    local value
+    value="$(awk -v key="$2" '$0 ~ "^[[:space:]]*"key"=" {sub("^[[:space:]]*"key"=",""); v=$0} END {print v}' "$1" 2>/dev/null)"
+    value="$(printf '%s' "$value" | sed 's/^[[:space:]]*//;s/[[:space:]]*#.*$//;s/[[:space:]]*$//')"
+    case "$value" in \"*\") value="${value#\"}"; value="${value%\"}" ;; \'*\') value="${value#\'}"; value="${value%\'}" ;; esac
+    printf '%s' "$value"
+}
+load_safe_config() {
+    local config="$1"
+    clash_api_port="$(config_value "$config" clash_api_port)"
+    case "$clash_api_port" in ''|*[!0-9]* ) clash_api_port=9090 ;; esac
+    [ "$clash_api_port" -ge 1 ] 2>/dev/null && [ "$clash_api_port" -le 65535 ] 2>/dev/null || clash_api_port=9090
+    clash_api_secret="$(config_value "$config" clash_api_secret)"
+    case "$clash_api_secret" in ''|*[!A-Za-z0-9_-]*) clash_api_secret="" ;; esac
+    [ "${#clash_api_secret}" -ge 16 ] || clash_api_secret=""
+    toggle_action="$(config_value "$config" toggle_action)"
+    case "$toggle_action" in service|tun|mode_cycle) ;; *) toggle_action=service ;; esac
+    toggle_tun_target="$(config_value "$config" toggle_tun_target)"
+    case "$toggle_tun_target" in toggle|on|off) ;; *) toggle_tun_target=toggle ;; esac
+    toggle_mode_cycle="$(config_value "$config" toggle_mode_cycle)"
+    case "$toggle_mode_cycle" in ''|*[!a-z,]*) toggle_mode_cycle=rule,global,direct ;; esac
+    ctr_mode=disable
+}
+write_safe_config() {
+    local target="$1"
+    umask 077
+    [ -n "$clash_api_secret" ] || clash_api_secret="$(od -An -N24 -tx1 /dev/urandom | tr -d '[:space:]')"
+    [ "${#clash_api_secret}" -ge 16 ] || return 1
+    # Write only validated values; original file is retained in backup.
+    printf '%s\n' '# Mono Box Safe: network changes are handled by companion app' \
+        'bin_name="mihomo"' 'CORE_USER_GROUP="root:net_admin"' \
+        "clash_api_port=$clash_api_port" "clash_api_secret=\"$clash_api_secret\"" \
+        "toggle_action=\"$toggle_action\"" "toggle_tun_target=\"$toggle_tun_target\"" \
+        "toggle_mode_cycle=\"$toggle_mode_cycle\"" 'ctr_mode=disable' \
+        'select_outbound=""' 'target_cellular=""' 'target_wifi=""' 'target_wifi_list=""' > "$target"
+}
+# Keep source config untouched; render a private, secure runtime profile.
+render_safe_profile() {
+    local in="$1" out="$2" tmp="${2}.tmp.$$"
+    [ -s "$in" ] && [ ! -L "$in" ] && [ -n "$clash_api_secret" ] || return 1
+    umask 077
+    # Reject custom inbound listener definitions rather than silently exposing them.
+    [ "$("$bin_path" yq -r '(.listeners // []) | length' "$in" 2>/dev/null)" = "0" ] || return 1
+    local dns_listen
+    dns_listen="$("$bin_path" yq -r '.dns.listen // ""' "$in" 2>/dev/null)" || return 1
+    case "$dns_listen" in ""|127.0.0.1:*|\[::1\]:*) ;; *) return 1 ;; esac
+    MB_CONTROL="127.0.0.1:$clash_api_port" MB_SECRET="$clash_api_secret" \
+        "$bin_path" yq -P -oy '.profile.store-selected = true | .allow-lan = false | .bind-address = "127.0.0.1" | .external-controller = strenv(MB_CONTROL) | .secret = strenv(MB_SECRET) | del(.external-controller-tls) | del(.external-controller-unix) | del(.external-controller-pipe) | del(.external-controller-cors) | del(.external-ui-url) | del(.external-ui) | del(.external-ui-name)' "$in" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+    [ -s "$tmp" ] || { rm -f "$tmp"; return 1; }
+    chmod 600 "$tmp" && mv -f "$tmp" "$out"
+}

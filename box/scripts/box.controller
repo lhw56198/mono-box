@@ -1,11 +1,14 @@
 #!/system/bin/sh
-
-export PATH="/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:$PATH"
-module_dir=/data/adb/modules/mono_box
-lite_dir=/data/adb/lite_modules/mono_box
-if [ -x "$lite_dir/bin/monobox" ]; then
-    if [ ! -x "$module_dir/bin/monobox" ] || magisk -v 2>/dev/null | grep -q lite; then
-        module_dir="$lite_dir"
-    fi
-fi
-exec "$module_dir/bin/monobox" --module-dir "$module_dir" controller "$@"
+. /data/adb/box/scripts/box.env
+mkdir -p "$run_path"
+case "$1" in
+    boot)
+        [ -f "$box_path/manual" ] || [ -f "$module_dir/disable" ] || [ -f "$module_dir/remove" ] || "$service_path" start >/dev/null 2>>"$run_log"
+        ;;
+    d)
+        [ "$3" = disable ] && [ ! -f "$box_path/manual" ] && "$service_path" start >/dev/null 2>>"$run_log"
+        ;;
+    n)
+        [ "$3" = disable ] && "$service_path" stop >/dev/null 2>>"$run_log"
+        ;;
+esac

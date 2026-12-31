@@ -151,17 +151,7 @@
 
   <div class="h-px bg-slate-200 dark:bg-zinc-800"></div>
 
-  <div class="flex flex-col gap-2">
-    <label for="panel-url" class="text-sm font-bold text-slate-900 dark:text-slate-200">面板快捷跳转 URL</label>
-    <input
-      id="panel-url"
-      type="text"
-      bind:value={homeLayout.panelUrl}
-      class="px-3 py-2 border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-slate-900 dark:text-slate-200 outline-none focus:border-slate-800 dark:focus:border-slate-400 transition-colors rounded-lg"
-      placeholder={defaultPanelUrl}
-    />
-    <span class="text-xs text-slate-500 dark:text-slate-400">留空使用默认：{defaultPanelUrl}</span>
-  </div>
+  <div class="text-xs text-slate-500">仅使用 KernelSU 内置 WebUI，不启动独立网页面板。</div>
 
   <div class="flex flex-col gap-2">
     <label for="proxy-test-url" class="text-sm font-bold text-slate-900 dark:text-slate-200">代理测速 URL</label>

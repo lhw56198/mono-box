@@ -1,154 +1,56 @@
-# Mono Box
+# Mono Box Safe
 
-[English](README.md) | [中文](README_zh.md)
+在 Android 上使用 KernelSU 运行 Mihomo，通过 WebUI 和两个可选的 Android 应用管理配置与网络策略。
 
-> [!WARNING]
-> PERSONAL-USE MODIFICATION. This repository is mainly for my own daily usage. Behavior, defaults, and compatibility may change at any time without backward-compatibility guarantees.
+基于 [LufsX/mono-box v6.5](https://github.com/LufsX/mono-box/tree/v6.5) 的独立维护分支，原始项目为 [CHIZI-0618/box4magisk](https://github.com/CHIZI-0618/box4magisk)。本仓库保留上游 Git 历史和 GPLv3 许可证。此版本由分支维护者发布。
 
-> [!IMPORTANT]
-> This module supports only Mihomo and Mihomo Smart cores, and runs in bare-core mode only.
-> This project does not provide a transparent proxy framework; it uses Mihomo native TUN capability.
+## 下载
 
-## Overview
+| 下载 | 用途 |
+| --- | --- |
+| [Mono Box Safe 6.6.1 · 模块 ZIP](https://github.com/lhw56198/mono-box/releases/download/v6.6.1/MonoBox_Safe_v6.6.1_ARM64-v8a.zip) | 在 KernelSU 中安装，仅支持 ARM64-v8a |
+| [Mono 配置编辑器 2.0.1 · APK](https://github.com/lhw56198/mono-box/releases/download/v6.6.1/MonoConfigEditor_v2.0.1.apk) | 编辑当前配置，管理节点、策略组、规则集和应用分流 |
+| [Mono 网络助手 1.7.1 · APK](https://github.com/lhw56198/mono-box/releases/download/v6.6.1/MonoNetworkMonitor_v1.7.1.apk) | 查看连接和实时日志，按网络切换策略组 |
+| [SHA256SUMS](https://github.com/lhw56198/mono-box/releases/download/v6.6.1/SHA256SUMS) | 核对上述三个文件的完整性 |
 
-Mono Box is a Magisk / KernelSU / APatch module for Android, focused on directly running Mihomo core.
+[全部版本与更新记录](https://github.com/lhw56198/mono-box/releases) · [English](README.en.md)
 
-Current scope:
+## 首次使用
 
-- Supported cores: [Mihomo](https://github.com/MetaCubeX/mihomo), [Mihomo Smart](https://github.com/vernesong/mihomo/releases/tag/Prerelease-Alpha)
-- Runtime model: bare-core only (start, stop, restart, status)
-- Optional network-event linkage through Clash API mode/selector switching
+1. 备份已有配置。通过 KernelSU 管理器安装模块 ZIP，重启设备。两个 APK 直接在 Android 中安装，最低要求为 Android 8.0。
+2. 打开模块 WebUI，导入可信的 Mihomo 配置并选为当前配置。全新安装时只提供直连示例，TUN 和 DNS 默认关闭。模块不会自动提供代理节点、订阅或分流列表。
+3. 需要编辑当前文件时，打开配置编辑器并单独授予 Root 权限。选择应用、节点、策略组或规则集进行修改。保存时先校验和备份，再重启核心。若启动检查失败，编辑器会尝试恢复原文件。重启会短暂中断现有连接。
+4. 需要按网络切换时，将 WebUI 的本机 API 端口及密码填入网络助手。填写配置中实际存在的选择组和目标，按需添加 Wi-Fi 名称映射。点击“保存并启动 / 重新同步”。
 
-## WEB UI Support
+## 应用分流与网络切换
 
-Mono Box provides WEB UI management panel for convenient control. Key features include:
+- **配置编辑器**可以按应用名或包名搜索，指定节点、策略组、直连或跟随原规则。规则按列表顺序匹配。应用识别依赖核心能否取得进程信息，系统代下载或共享进程可能需要单独处理。
+- **网络助手**可以分别设置切入蜂窝和 Wi-Fi 的延时，范围为 0 至 60 秒。开机恢复时沿用上次选择。停用监听不会停止核心。
+- **核心面板**显示当前连接、规则、选择组及打开页面后收到的日志。离开页面会停止刷新。WebUI 的手动更新入口会检查官方稳定版，核对 ARM64 压缩包摘要，测试配置并备份旧核心。详见[核心来源](CORE_PROVENANCE.txt)。
 
-- **Network Takeover & Core Control**
-  - Toggle TUN mode (on/off), view current network takeover status
-  - Online update of Mihomo core via built-in API
-  - Quick access to core panel
-- **Proxy Mode Selection**
-  - Switch between RULE, GLOBAL, DIRECT modes
-- **Real-time Core Information**
-  - Real-time memory usage, upload/download speed, total traffic
-- **Core Status & Ports**
-  - View core ports and core version
-- **Quick Control Actions**
-  - Start, Stop, Restart, Status for the core
-- **box.config Configuration**
-  - Edit Clash API port, secret, and toggle service behavior
-- **WEB UI Settings**
-  - Enable edge-to-edge immersive mode
-  - Customize core panel jump URL
-  - Configure homepage module display and order
-- **Terminal Logs**
-  - View real-time logs and service output
+## 权限与数据
 
-## Install
+配置编辑器读取已安装应用以提供本地选择列表，读取和写入模块文件需要 Root。网络助手通过本机回环接口访问 Mihomo，不需要 Root。识别 Wi-Fi 名称可能需要精确位置、开启系统位置服务及后台位置权限，具体取决于 Android 版本和启动方式。
 
-1. Download the latest module from Releases:
-   https://github.com/LufsX/mono-box/releases
-2. Install ZIP via Magisk Manager, KernelSU Manager, or APatch Manager.
-3. Install the package matching your device ABI. Online updates use the same architecture and release channel.
+请勿对外开放管理接口。配置、导出文件、备份和日志可能包含访问凭据或访问记录，请勿直接上传到公开 Issue。全文编辑采用 JSON 形式的 YAML，保存时不保留 YAML 注释。订阅更新可能覆盖手动修改。
 
-Package naming:
+## 从源码构建
 
-- MonoBox_vX.Y_arm64-v8a.zip
-- MonoBox_vX.Y_armeabi-v7a.zip
-- MonoBox_vX.Y_x86_64.zip
-- MonoBox_vX.Y_x86.zip
+模块需要 Python 3、Node.js 24 和 pnpm 11。以下命令在仓库根目录执行。
 
-## Core Placement
+```sh
+sh build.sh
+```
 
-This repository does not ship third-party core binaries. You may download during install or place one manually.
+构建脚本下载并校验固定版本的官方核心，编译 WebUI，随后生成模块 ZIP。也可在 `webui` 目录运行 `pnpm run check` 和 `node --test tests/*.test.mjs`。
 
-If you place one manually, put executable `mihomo` into:
+两个应用是独立的 Android 工程。使用 JDK 17、Android SDK 35 和 Gradle 8.9 构建，使用自己的密钥签名。
 
-- /data/adb/box/bin/
+```sh
+gradle -p android/config assembleRelease
+gradle -p android/monitor assembleRelease
+```
 
-## Runtime Structure
+## 致谢和许可
 
-The Go controller `monobox` resides in the module directory and is replaced with module updates; `/data/adb/box/` holds the core and runtime data. It manages services, network policies, configuration profiles, downloads and logs. Source builds require Go 1.24 or newer, Node.js, pnpm and UPX. The default build produces an arm64 package; `--arch arm64,arm,amd64,386` selects architectures, and `--arch all` produces four separate packages. Each package contains one UPX-compressed native controller and uses its own `update-<ABI>.json`. Release and prerelease workflows build WebUI once and share it across four parallel native builds from the same source commit. `--webui-dir DIR` reuses a precompiled WebUI without pnpm; relative paths use the project root. For compatibility, `update.json` is an exact copy of `update-arm64-v8a.json` and points to the arm64 package.
-
-Main paths:
-
-- /data/adb/box/
-- /data/adb/modules/mono_box/bin/monobox
-- /data/adb/box/scripts/box.config
-- /data/adb/box/scripts/box.service
-- /data/adb/box/scripts/box.controller
-- /data/adb/box/run/
-
-Service entry:
-
-- /data/adb/modules/mono_box/service.sh
-
-## Key Configuration
-
-File:
-
-- box/scripts/box.config
-
-Important fields:
-
-- bin_name: core name, recommended Mihomo or Mihomo Smart
-- CORE_USER_GROUP: user:group for launching core process
-- clash_api_port, clash_api_secret: Clash API access
-- toggle_action: service | tun | mode_cycle
-- ctr_mode: disable | switch | tun | selector | mode
-- select_outbound: selector group name for ctr_mode=selector
-- target_cellular / target_wifi / target_wifi_list: generic targets for switch, tun, selector, and mode policies
-
-Notes:
-
-- tun/selector/mode rely on Clash API exposed by your running core config.
-- If Clash API is disabled in core config, policy linkage features will not work.
-- `box.config` accepts literal shell assignments and comments; values are read without shell execution. Upgrades preserve this file.
-
-## Usage
-
-Default behavior:
-
-- On boot, module starts core unless manual mode is enabled or module is disabled.
-
-Manager control:
-
-- Enable module to run service
-- Disable module to stop service
-
-Action control:
-
-- Use Manager or run service script manually for temporary core start/stop control
-
-Manual mode:
-
-1. Create empty file /data/adb/box/manual
-2. Use:
-
-- /data/adb/box/scripts/box.service start
-- /data/adb/box/scripts/box.service stop
-- /data/adb/box/scripts/box.service restart
-- /data/adb/box/scripts/box.service status
-
-Or:
-
-- /data/adb/modules/mono_box/action.sh start
-- /data/adb/modules/mono_box/action.sh stop
-- /data/adb/modules/mono_box/action.sh restart
-- /data/adb/modules/mono_box/action.sh status
-
-## Uninstall
-
-- Uninstall module from Magisk / KernelSU / APatch manager.
-- The controller and core are stopped; the manager removes the module directory.
-- /data/adb/box data is kept by default.
-
-To remove data manually:
-
-- rm -rf /data/adb/box
-
-# TODO
-
-- [x] WEB UI Management Panel
-- [x] Clash API Switch to TUN Mode
-- [x] Action.sh Supports Custom Execution Actions in WEB UI
+感谢 [LufsX](https://github.com/LufsX/mono-box)、[CHIZI-0618](https://github.com/CHIZI-0618/box4magisk)、[MetaCubeX](https://github.com/MetaCubeX/mihomo) 和各项目贡献者。项目遵循 [GNU GPL v3](LICENSE)。内置 Mihomo 未修改，发行页附带对应版本源码。

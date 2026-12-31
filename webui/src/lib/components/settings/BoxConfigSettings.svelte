@@ -6,7 +6,6 @@
   import type { BoxConfigFormValues } from "$lib/api";
   import CheckBox from "$lib/components/common/CheckBox.svelte";
   import Select from "$lib/components/common/Select.svelte";
-  import AutomationSettings from "./AutomationSettings.svelte";
 
   type ProxyMode = "rule" | "global" | "direct";
   type ControlMode = "disable" | "switch" | "tun" | "selector" | "mode";
@@ -60,11 +59,7 @@
   ];
 
   const controlModeOptions = [
-    { value: "disable", label: "禁用事件控制" },
-    { value: "switch", label: "启停核心" },
-    { value: "tun", label: "切换 TUN" },
-    { value: "selector", label: "切换代理策略组" },
-    { value: "mode", label: "切换 Clash 模式" },
+    { value: "disable", label: "由 Mono 网络助手管理（旧事件控制关闭）" },
   ];
 
   const serviceStateOptions = [
@@ -245,7 +240,7 @@
         data-lpignore="true"
         disabled={boxConfigLoading}
         class="w-full px-3 pr-10 py-2 border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-slate-900 dark:text-slate-200 outline-none focus:border-slate-800 dark:focus:border-slate-400 transition-colors font-mono disabled:opacity-50 rounded-lg"
-        placeholder="留空使用默认密钥"
+        placeholder="至少 16 位字母、数字、下划线或短横线"
       />
       <button
         type="button"
@@ -327,7 +322,7 @@
   <div class="space-y-4">
     <div class="flex flex-col gap-2">
       <label for="control-mode" class="text-sm font-bold text-slate-900 dark:text-slate-200">网络事件控制</label>
-      <Select id="control-mode" bind:value={boxConfig.controlMode} options={controlModeOptions} disabled={boxConfigLoading} onchange={(value) => applyControlModeDefaults(value as ControlMode)} />
+      <Select id="control-mode" bind:value={boxConfig.controlMode} options={controlModeOptions} disabled={true} onchange={(value) => applyControlModeDefaults(value as ControlMode)} />
       <span class="text-xs text-slate-500 dark:text-slate-400">监听 Wi-Fi / 蜂窝网络变化后执行对应策略</span>
     </div>
 
@@ -468,10 +463,6 @@
       </div>
     {/if}
   </div>
-
-  <div class="h-px bg-slate-200 dark:bg-zinc-800"></div>
-
-  <AutomationSettings bind:boxConfig disabled={boxConfigLoading || boxConfigSaving || boxConfigLoadFailed} />
 
   <div class="flex gap-3 pt-2">
     <button

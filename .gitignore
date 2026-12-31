@@ -1,6 +1,4 @@
 # Output
-/dist/
-/.build.lock/
 /webui/.output
 /webui/.vercel
 /webui/.netlify
@@ -9,9 +7,6 @@
 /webui/build
 /webui/node_modules
 MonoBox*
-/update-*.json
-/update.json
-__pycache__/
 
 # OS
 .DS_Store
@@ -42,3 +37,19 @@ CLAUDE.md
 
 # Root dependencies
 /node_modules/
+
+/core-upstream/
+/dist/
+**/build/
+**/.gradle/
+**/local.properties
+*.p12
+*.jks
+*.keystore
+*.pem
+*.apk
+*.idsig
+*.zip
+*.gz
+*.class
+*.properties.local

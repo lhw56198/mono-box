@@ -1,62 +1,67 @@
 <script lang="ts">
-  import { actions, clashApi, stores } from "$lib/api";
-  import type { LogType } from "$lib/terminal";
+  import { onMount } from "svelte";
+  import { clashApi } from "$lib/api";
 
-  let { onLog, disabled = false }: { onLog?: (msg: string, type?: LogType) => void; disabled?: boolean } = $props();
+  let { onLog }: { onLog?: (msg: string, type?: "info" | "success" | "error" | "cmd") => void } = $props();
 
-  const configs = stores.configs;
-  const enabled = $derived($configs?.tun?.enable === true);
+  let enabled = $state(false);
   let upgrading = $state(false);
+  let resultText=$state("");
+  let confirmUpdate=$state(false);
   let refreshBusy = $state(false);
   let loadError = $state("");
   let switching = $state(false);
-  const busy = $derived(disabled || refreshBusy || switching || upgrading);
 
   async function refresh() {
     if (refreshBusy) return;
     refreshBusy = true;
     try {
-      const status = await actions.refreshConfigs();
-      loadError = status.ok ? "" : status.message || "Unable to refresh TUN status";
-      return status.ok;
+      const config = await clashApi.getConfigs();
+      if (config.tun && typeof config.tun.enable === "boolean") {
+        enabled = config.tun.enable;
+      }
+      loadError = "";
+      return true;
+    } catch (err) {
+      loadError = err instanceof Error ? err.message : String(err);
+      return false;
     } finally {
       refreshBusy = false;
     }
   }
 
   async function handleSwitch(value: boolean | "upgrade") {
-    if (busy) return;
     if (value === "upgrade") {
-      upgrading = true;
+      if (upgrading || switching) return;
+      upgrading = true;confirmUpdate=false;resultText="正在检查官方稳定版…";
       onLog?.("> Upgrading core...", "cmd");
       try {
         const result = await clashApi.upgradeCore();
+        resultText=result.message || "操作已完成";
         if (result && result.status === "ok") {
-          onLog?.(result.message || "[Core] Update OK", "success");
-          await actions.refreshVersion();
-        } else if (result && result.status === "unchanged") {
-          onLog?.(result.message || "Already using the latest version", "info");
+          onLog?.("[Core] Update OK", "success");
         } else if (result && result.message) {
-          onLog?.(result.message, "info");
+          onLog?.(`[Core] Result: ${result.message}`, "info");
         } else {
-          onLog?.("[Core] Unknown update result; refresh core status", "warning");
+          onLog?.("[Core] Unknown result: " + JSON.stringify(result), "info");
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        onLog?.(msg, "error");
+        resultText=msg;onLog?.(msg, "error");
       } finally {
         upgrading = false;
       }
       return;
     }
 
+    if (switching || upgrading) return;
     switching = true;
     onLog?.(`> Switching TUN mode to ${value}...`, "cmd");
     try {
       await clashApi.setTun(value);
+      enabled = value;
       const refreshed = await refresh();
-      const message = `[Core] TUN mode switched to ${value}`;
-      onLog?.(refreshed ? message : `${message}, but status refresh failed`, refreshed ? "success" : "warning");
+      onLog?.(refreshed ? `[Core] TUN mode switched to ${value}` : `[Core] TUN mode switched to ${value}, but status refresh failed`, refreshed ? "success" : "info");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       onLog?.(msg, "error");
@@ -65,6 +70,9 @@
     }
   }
 
+  onMount(() => {
+    void refresh();
+  });
 </script>
 
 <section class="bg-white dark:bg-zinc-900 border border-slate-300 dark:border-zinc-700 transition-colors rounded-xl">
@@ -82,34 +90,30 @@
           class="px-4 py-1.5 transition-all duration-300 outline-none border -ml-px first:ml-0 rounded-l-lg {enabled
             ? 'border-slate-800 dark:border-slate-300 bg-slate-800 dark:bg-slate-200 text-white dark:text-zinc-900 z-10 shadow-sm'
             : 'border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 z-0'}"
-          onclick={() => handleSwitch(true)} disabled={busy}>ON</button
+          onclick={() => handleSwitch(true)} disabled={refreshBusy || switching || upgrading}>ON</button
         >
         <button
           class="px-4 py-1.5 transition-all duration-300 outline-none border -ml-px rounded-r-lg {!enabled
             ? 'border-slate-800 dark:border-slate-300 bg-slate-800 dark:bg-slate-200 text-white dark:text-zinc-900 z-10 shadow-sm'
             : 'border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 z-0'}"
-          onclick={() => handleSwitch(false)} disabled={busy}>OFF</button
+          onclick={() => handleSwitch(false)} disabled={refreshBusy || switching || upgrading}>OFF</button
         >
       </div>
     </div>
     {#if loadError}
       <div class="flex items-center justify-between gap-3 border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300 rounded-lg" role="status">
         <span>无法读取 TUN 状态：{loadError}</span>
-        <button type="button" class="shrink-0 underline underline-offset-2" onclick={() => refresh()} disabled={busy}>重试</button>
+        <button type="button" class="shrink-0 underline underline-offset-2" onclick={() => refresh()} disabled={refreshBusy}>重试</button>
       </div>
     {/if}
-    <div class="h-px bg-slate-200 dark:bg-zinc-800 w-full"></div>
-    <div class="flex items-center justify-between">
-      <div class="flex flex-col">
-        <span class="text-sm font-bold text-slate-900 dark:text-slate-200">内核在线更新</span>
-        <span class="text-xs text-slate-500 dark:text-zinc-400 mt-1">调用 Mihomo Core 内置 API 进行更新</span>
-      </div>
-      <button
-        class="border border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-4 py-1.5 text-sm font-bold hover:bg-slate-100 dark:hover:bg-zinc-800 transition-all duration-300 text-slate-800 dark:text-slate-200 active:bg-slate-200 dark:active:bg-zinc-700 active:translate-y-px outline-none disabled:opacity-60
-        rounded-lg"
-        onclick={() => handleSwitch("upgrade")}
-        disabled={busy}>{upgrading ? "正在更新" : "立即更新"}</button
-      >
-    </div>
+    <div class="text-sm font-semibold">Mihomo 内核 · Android ARM64</div>
+    <p class="text-xs text-slate-500 dark:text-zinc-400">仅手动检查官方稳定版。核对 SHA-256、校验配置后重启核心。启动失败将尝试回退。</p>
+    {#if confirmUpdate}
+      <div class="flex gap-3"><button class="bg-teal-700 text-white px-4 py-2 rounded-lg" onclick={()=>handleSwitch("upgrade")}>确认检查并更新</button>
+      <button onclick={()=>confirmUpdate=false}>取消</button></div>
+    {:else}
+      <button class="bg-teal-700 text-white py-2 rounded-lg" disabled={upgrading||switching} onclick={()=>confirmUpdate=true}>{upgrading?"处理中…":"手动更新内核"}</button>
+    {/if}
+    {#if resultText}<div role="status" class="text-xs break-words">{resultText}</div>{/if}
   </div>
 </section>

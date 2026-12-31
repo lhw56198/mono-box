@@ -1,0 +1,50 @@
+#!/system/bin/sh
+# Explicit local Root call, fixed destination; input is JSON on stdin, not shell code.
+import_profile() (
+    umask 077
+    ensure_binary || exit 1
+    local parent="$box_path/mihomo/.mono-box"
+    local profiles="$parent/profiles"
+    local target="$profiles/MonoConfig.yaml"
+    local active="$parent/active-profile"
+    local stage="" effective="" marker="" backup="" size
+    cleanup_import() { [ -z "$stage" ] || rm -f "$stage"; [ -z "$effective" ] || rm -f "$effective"; [ -z "$marker" ] || rm -f "$marker"; }
+    trap cleanup_import EXIT
+    trap 'exit 1' HUP INT TERM
+    for p in "$box_path/mihomo" "$parent" "$profiles" "$target" "$active" "$run_path"; do
+        [ ! -L "$p" ] || { echo "MONO_IMPORT_ERROR: symlinked target"; exit 1; }
+    done
+    mkdir -p "$profiles" "$run_path" || exit 1
+    stage="$(mktemp "$run_path/import.XXXXXXXX")" || exit 1
+    effective="$(mktemp "$run_path/import-effective.XXXXXXXX")" || exit 1
+    head -c 1048577 > "$stage" || exit 1
+    size="$(wc -c < "$stage" | tr -d '[:space:]')"
+    [ "$size" -gt 0 ] && [ "$size" -le 1048576 ] || { echo "MONO_IMPORT_ERROR: invalid input size"; exit 1; }
+    [ "$("$bin_path" yq -p json -r 'tag' "$stage" 2>/dev/null)" = '!!map' ] || { echo "MONO_IMPORT_ERROR: JSON object required"; exit 1; }
+    render_safe_profile "$stage" "$effective" || { echo "MONO_IMPORT_ERROR: security validation failed"; exit 1; }
+    # Bound core validation: may access rule-provider URLs explicitly included in the user's profile.
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 90 "$bin_path" -t -d "$box_path/mihomo" -f "$effective" > "$run_path/check.log" 2>&1
+    elif command -v busybox >/dev/null 2>&1; then
+        busybox timeout 90 "$bin_path" -t -d "$box_path/mihomo" -f "$effective" > "$run_path/check.log" 2>&1
+    else
+        echo "MONO_IMPORT_ERROR: timeout tool unavailable"; exit 1
+    fi
+    [ "$?" -eq 0 ] || { echo "MONO_IMPORT_ERROR: core configuration check failed"; exit 1; }
+    backup="$(mktemp -d "$box_path/backup-import-XXXXXXXX")" || exit 1
+    [ ! -e "$target" ] || cp -p "$target" "$backup/MonoConfig.yaml" || exit 1
+    [ ! -e "$active" ] || cp -p "$active" "$backup/active-profile" || exit 1
+    marker="$(mktemp "$parent/.active.XXXXXXXX")" || exit 1
+    printf 'MonoConfig.yaml' > "$marker" || exit 1
+    chmod 600 "$stage" "$marker" || exit 1
+    mv -f "$stage" "$target" || exit 1
+    stage=""
+    if ! mv -f "$marker" "$active"; then
+        if [ -f "$backup/MonoConfig.yaml" ]; then cp -p "$backup/MonoConfig.yaml" "$target"
+        else rm -f "$target"; fi
+        echo "MONO_IMPORT_ERROR: failed to mark active; previous profile restored"
+        exit 1
+    fi
+    marker=""
+    echo "MONO_IMPORT_OK"
+)

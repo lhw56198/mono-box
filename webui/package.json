@@ -26,8 +26,6 @@
   },
   "dependencies": {
     "@lucide/svelte": "1.47.0",
-    "entities": "8.1.0",
-    "kernelsu": "3.0.2",
-    "marked": "18.1.2"
+    "kernelsu": "3.0.2"
   }
 }

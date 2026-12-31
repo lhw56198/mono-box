@@ -1,31 +1,18 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
   import { stores, actions } from "$lib/api";
-  import type { LogType } from "$lib/terminal";
 
-  let { onLog, disabled = false }: { onLog?: (msg: string, type?: LogType) => void; disabled?: boolean } = $props();
+  let { onLog }: { onLog?: (msg: string, type?: "info" | "success" | "error" | "cmd") => void } = $props();
 
   const currentMode = stores.currentMode;
   const modes = ["rule", "global", "direct"];
   let switchingMode = $state<string | null>(null);
-  let disposed = false;
-  const refreshController = new AbortController();
-
-  onDestroy(() => {
-    disposed = true;
-    refreshController.abort();
-  });
 
   async function handleSwitch(newMode: string) {
-    if (disposed || disabled || newMode === $currentMode || switchingMode !== null) return;
+    if (newMode === $currentMode || switchingMode !== null) return;
     switchingMode = newMode;
     onLog?.(`> Switching proxy mode to ${newMode}...`, "cmd");
     try {
       await actions.switchClashMode(newMode as import("$lib/api").ProxyMode);
-      if (disposed) return;
-      const status = await actions.refreshConfigs(refreshController.signal);
-      if (!status.ok) throw new Error(status.message);
-      if (disposed) return;
       onLog?.(`[Core] Proxy mode switched to ${newMode}`, "success");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -48,7 +35,7 @@
             ? 'border-slate-800 dark:border-slate-300 bg-slate-800 dark:bg-slate-200 text-white dark:text-zinc-900 z-10 shadow-sm'
             : 'border-slate-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 z-0'}"
           onclick={() => handleSwitch(m)}
-          disabled={disabled || switchingMode !== null}
+          disabled={switchingMode !== null}
           aria-busy={switchingMode === m}
         >
           {m.toUpperCase()}

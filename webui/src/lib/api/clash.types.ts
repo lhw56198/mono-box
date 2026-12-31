@@ -114,10 +114,6 @@ export interface BoxConfigValues {
   targetCellular: string;
   targetWifi: string;
   targetWifiList: string;
-  autoRecovery: boolean;
-  autoUpdateConfig: boolean;
-  configUpdateIntervalHours: number;
-  configUpdateWifiOnly: boolean;
 }
 
 export interface ClashVersionResponse {
@@ -195,8 +191,9 @@ export interface ClashConfigs {
 }
 
 export interface UpgradeResult {
-  status: "ok" | "unchanged";
+  status?: string;
   message?: string;
+  [key: string]: unknown;
 }
 
 export interface ClashProxyDetail {
@@ -224,7 +221,6 @@ export interface ModuleInfo {
   author: string;
   description: string;
   updateJson: string;
-  moduleAbi?: string;
 }
 
 export interface ClashApiPort {

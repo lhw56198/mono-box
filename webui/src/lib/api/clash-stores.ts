@@ -1,5 +1,4 @@
 import { writable } from "svelte/store";
-import { classifyConnectionError } from "./error-utils";
 import type { ClashApiPort } from "./clash.types";
 import type { CoreStatusResult, ClashProxyMap, ClashProxyProviderMap, ClashRuleProviderMap, ClashRulesResponse, ClashConfigs, ClashVersionCheckResult, ProxyMode } from "./clash.types";
 
@@ -12,41 +11,26 @@ export function createClashStores(clashApi: ClashApiPort) {
   const rules = writable<ClashRulesResponse | null>(null);
   const configs = writable<ClashConfigs | null>(null);
   const versionCheck = writable<ClashVersionCheckResult | null>(null);
-  let configSequence = 0;
-  let versionSequence = 0;
 
   async function refreshCoreStatus() {
-    return refreshConfigs();
+    coreStatus.set(await clashApi.checkStatus());
   }
 
-  async function refreshConfigs(signal?: AbortSignal) {
-    const sequence = ++configSequence;
+  async function refreshConfigs() {
     try {
       const configData = await clashApi.getConfigs();
-      const status: CoreStatusResult = { ok: true };
-      if (sequence === configSequence && !signal?.aborted) {
-        configs.set(configData);
-        if (configData?.mode) currentMode.set(configData.mode as ProxyMode);
-        coreStatus.set(status);
-      }
-      return status;
-    } catch (error) {
-      const status = classifyConnectionError(error);
-      if (sequence === configSequence && !signal?.aborted) {
-        configs.set(null);
-        coreStatus.set(status);
-      }
-      return status;
+      configs.set(configData);
+      if (configData?.mode) currentMode.set(configData.mode as ProxyMode);
+    } catch {
+      configs.set(null);
     }
   }
 
   async function refreshVersion() {
-    const sequence = ++versionSequence;
     try {
-      const version = await clashApi.checkVersion();
-      if (sequence === versionSequence) versionCheck.set(version);
+      versionCheck.set(await clashApi.checkVersion());
     } catch {
-      if (sequence === versionSequence) versionCheck.set(null);
+      versionCheck.set(null);
     }
   }
 
@@ -69,6 +53,7 @@ export function createClashStores(clashApi: ClashApiPort) {
 
   async function switchClashMode(mode: ProxyMode) {
     await clashApi.setMode(mode);
+    currentMode.set(mode);
   }
 
   return {

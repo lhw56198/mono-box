@@ -1,0 +1,70 @@
+#!/system/bin/sh
+# Interactive stable release update only; no timer, URL or binary supplied by WebUI.
+. /data/adb/box/scripts/box.env
+umask 077
+die(){ echo "$1" >&2; exit 1; }
+case "$1" in check|install) ;; *) die "请选择手动检查或安装";; esac
+verify_core "$bin_path" || die "当前核心校验失败，请重装模块"
+work="$(mktemp -d "$run_path/update.XXXXXXXX")" || exit 1
+cleanup(){
+    case "$work" in /data/adb/box/run/update.????????) rm -rf "$work";; esac
+}
+trap cleanup EXIT
+download(){
+    local address="$1" output="$2" seconds="$3" bytes="$4"
+    local port
+    port="$(sed -n 's/^mixed-port: *\([0-9]*\) *$/\1/p' "$run_path/effective.yaml")"
+    case "$port" in ''|*[!0-9]*) ;; *)
+        curl -q -fsSL --max-filesize "$bytes" --proto =https --proto-redir =https --connect-timeout 8 --max-time "$seconds" -x "http://127.0.0.1:$port" -o "$output" "$address" 2>/dev/null && return 0 ;;
+    esac
+    curl -q -fsSL --max-filesize "$bytes" --proto =https --proto-redir =https --connect-timeout 8 --max-time "$seconds" --noproxy '*' -o "$output" "$address" 2>/dev/null
+}
+download https://api.github.com/repos/MetaCubeX/mihomo/releases/latest "$work/release.json" 20 4194304 || die "无法读取 GitHub 官方稳定版信息"
+meta(){ "$bin_path" yq -M -p=json -r "$1" "$work/release.json" 2>/dev/null; }
+tag="$(meta '.tag_name')"
+printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || die "无效的稳定版标签"
+case "$tag" in *[!v0-9.]*) die "无效的版本";; esac
+asset="mihomo-android-arm64-v8-$tag.gz"
+digest="$(meta ".assets[] | select(.name == \"$asset\") | .digest")"
+printf '%s\n' "$digest" | grep -Eq '^sha256:[a-f0-9]{64}$' || die "未找到官方 ARM64 压缩包或 SHA-256"
+version(){ "$1" -v 2>/dev/null | awk 'NR==1 {print $3}'; }
+current="$(version "$bin_path")"
+[ "$1" != check ] || { printf '当前 %s，官方稳定版 %s\n' "$current" "$tag"; exit 0; }
+if [ "$current" = "$tag" ]; then echo "已是最新稳定版 $tag"; exit 0; fi
+awk -v a="$current" -v b="$tag" 'BEGIN{sub(/^v/,"",a);sub(/^v/,"",b);split(a,x,"[.]");split(b,y,"[.]");for(i=1;i<=3;i++){if(y[i]+0>x[i]+0)exit 0;if(y[i]+0<x[i]+0)exit 1}exit 1}' || die "不自动降级"
+download "https://github.com/MetaCubeX/mihomo/releases/download/$tag/$asset" "$work/core.gz" 180 100663296 || die "下载失败，原核心未更改"
+[ "$(hash_file "$work/core.gz")" = "${digest#sha256:}" ] || die "压缩包校验失败"
+gzip -dc "$work/core.gz" > "$work/core" && chmod 700 "$work/core" || die "解压失败"
+[ "$(version "$work/core")" = "$tag" ] || die "核心版本不匹配"
+(
+flock -n 8 || die "配置编辑或更新正在进行"
+[ "$(version "$bin_path")" = "$current" ] && verify_core "$bin_path" || die "当前核心已变化"
+[ -s "$run_path/effective.yaml" ] && api_request GET /version >/dev/null 2>&1 || die "请先启动核心再更新"
+[ "$("$work/core" yq -M -r 'tag' "$run_path/effective.yaml" 2>/dev/null)" = "!!map" ] || die "新版不兼容模块的配置解析器"
+timeout 90 "$work/core" -t -d "$box_path/mihomo" -f "$run_path/effective.yaml" >"$run_path/update-check.log" 2>&1 || die "新版配置校验失败，未替换"
+backup="$(mktemp -d "$box_path/backup-core-XXXXXXXX")" || exit 1
+cp -p "$bin_path" "$backup/mihomo" || die "备份失败"
+hash_file "$work/core" > "$work/new.sha" || exit 1
+hash_file "$backup/mihomo" > "$work/old.sha" || exit 1
+[ "$(cat "$work/old.sha")" = "$(hash_file "$bin_path")" ] || die "备份校验失败"
+cat "$work/old.sha" "$work/new.sha" > "$work/transit" && mv -f "$work/transit" "$box_path/bin/.official-sha256" || die "无法写入校验记录"
+service_cmd(){ "$service_path" "$1" 8>&- >>"$run_log" 2>&1 </dev/null; }
+healthy(){
+    local n=0
+    while [ "$n" -lt 15 ]; do
+        sleep 1
+        if api_request GET /version 2>/dev/null | grep -Fq "\"$1\"" && api_request GET /configs >/dev/null 2>&1; then return 0; fi
+        n=$((n+1))
+    done
+    return 1
+}
+service_cmd stop || die "无法停止旧核心，已取消替换"
+if mv -f "$work/core" "$bin_path" && service_cmd start && healthy "$tag"; then
+    mv -f "$work/new.sha" "$box_path/bin/.official-sha256" || die "新核心已启动，请检查校验记录"
+    printf '已更新至 %s，旧核心保存在 %s\n' "$tag" "$backup"
+else
+    service_cmd stop || die "停止失败，请检查 $backup"
+    cp -p "$backup/mihomo" "$work/old" && mv -f "$work/old" "$bin_path" && mv -f "$work/old.sha" "$box_path/bin/.official-sha256" && service_cmd start && healthy "$current" || die "恢复未确认，请检查 $backup"
+    die "启动失败，已回退至旧核心"
+fi
+) 8>"$run_path/editor.lock"

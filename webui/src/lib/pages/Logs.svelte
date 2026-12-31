@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {runCommand} from "$lib/bridge";
   import { flip } from "svelte/animate";
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { fade, fly, scale } from "svelte/transition";
@@ -31,13 +32,6 @@
   let paused = $state(false);
   let streamState = $state<StreamState>("connecting");
   let streamError = $state("");
-  const streamMessages: Record<StreamState, string> = {
-    connecting: "Connecting to log stream...",
-    connected: "Waiting for logs...",
-    closed: "Log stream disconnected. Reconnecting...",
-    error: "Connection failed. Reconnecting...",
-  };
-  const emptyStreamMessage = $derived(paused ? "Log streaming paused" : streamMessages[streamState]);
   let logRows = $state<LogRow[]>([]);
   let logReport = $state<LogSizeReport>({ files: [], totalBytes: 0, count: 0 });
   let logFileLoading = $state(false);
@@ -211,6 +205,24 @@
     closeLogSocket();
     streamState = "connecting";
     streamError = "";
+    if ("ksu" in window) {
+      const safeLevel = ["debug","info","warning","error"].includes(level) ? level : "info";
+      try {
+        while (!destroyed && token===socketEpoch && !paused && !document.hidden) {
+          const result=await runCommand("/data/adb/box/scripts/box.panel logs "+safeLevel,{onLine:(line,stream)=>{
+            if(stream!=="stdout" || token!==socketEpoch || destroyed || paused)return;
+            if(line.trim()==="MONO_READY"){streamState="connected";retryCount=0;return;}
+            try{appendLog(JSON.parse(line) as ClashLogEntry);}catch{ /* partial response */ }
+          }});
+          if(token!==socketEpoch||destroyed)return;
+          if(result.errno!==0)throw new Error(result.stderr.trim()||"无法订阅日志，请检查核心");
+          await delay(150);
+        }
+      } catch (err) {
+        if(token===socketEpoch&&!destroyed){streamState="error";streamError=String(err);scheduleReconnect(token);}
+      }
+      return;
+    }
     connectTimer = setTimeout(() => {
       if (token !== socketEpoch || destroyed) return;
       // Invalidate a socket factory that may still be waiting for configuration.
@@ -485,6 +497,11 @@
     });
   });
 
+  onMount(()=>{
+    const visible=()=>{if(document.hidden)disconnectLogStream();else if(!paused)void connectLogStream(selectedLevel);};
+    document.addEventListener("visibilitychange",visible);
+    return ()=>document.removeEventListener("visibilitychange",visible);
+  });
   onDestroy(() => {
     destroyed = true;
     disconnectLogStream();
@@ -524,6 +541,7 @@
             class="inline-flex h-8 w-8 items-center justify-center border border-zinc-700 bg-zinc-950 text-zinc-300 hover:bg-zinc-800 transition-colors rounded-lg"
             onclick={() => {
               paused = !paused;
+              if(paused)disconnectLogStream();else void connectLogStream(selectedLevel);
               if (paused) discardPendingLogs();
             }}
             title={paused ? "继续" : "暂停"}
@@ -581,7 +599,7 @@
 
       <div class="h-full overflow-y-auto p-3 custom-scrollbar" style="overflow-anchor: none" bind:this={logsContainer} onscroll={updateStickToTop}>
         {#if logRows.length === 0}
-          <div class="flex h-full items-center justify-center text-zinc-700" in:fade={{ duration: 160 }}>{emptyStreamMessage}</div>
+          <div class="flex h-full items-center justify-center text-zinc-700" in:fade={{ duration: 160 }}>正在等待新日志，请产生网络流量后查看</div>
         {:else if filteredLogRows.length === 0}
           <div class="flex h-full items-center justify-center text-zinc-700" in:fade={{ duration: 160 }}>无匹配日志</div>
         {:else}

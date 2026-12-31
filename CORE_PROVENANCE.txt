@@ -1,0 +1,9 @@
+Mono Box Safe 6.6.1 (GPLv3)
+Based on https://github.com/LufsX/mono-box/tree/v6.5
+Original project https://github.com/CHIZI-0618/box4magisk
+Unmodified Mihomo ARM64 binary (GPLv3)
+https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-android-arm64-v8-v1.19.36.gz
+https://github.com/MetaCubeX/mihomo/tree/v1.19.36
+The matching source archive is included in the GitHub release.
+Archive SHA256 940699606b2e00110db6190615cac44201b7bc58ad3dac9bf5e0466a112782e2
+Binary SHA256 c6ed981640f62fe43befc6c455558c1b594869ee152199764465ef9b660f0f40

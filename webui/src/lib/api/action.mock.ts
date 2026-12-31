@@ -29,7 +29,7 @@ const MOCK_MODULE_PROP = [
   "versionCode=2026033100",
   "author=LufsX, CHIZI-0618",
   "description=Use mihomo on Android devices.",
-  "updateJson=https://cors.isteed.cc/https://github.com/LufsX/mono-box/releases/latest/download/update.json",
+  "updateJson=",
 ].join("\n");
 
 let mockLogFiles: LogFileInfo[] = [
@@ -50,10 +50,6 @@ let mockBoxConfig = [
   'target_cellular=""',
   'target_wifi=""',
   'target_wifi_list=""',
-  "auto_recovery=false",
-  "auto_update_config=false",
-  "config_update_interval_hours=24",
-  "config_update_wifi_only=true",
 ].join("\n");
 
 let mockMihomoCurrentConfig = ["mixed-port: 7890", "allow-lan: false", "mode: rule", "log-level: info", "proxies: []", "proxy-groups: []", "rules:", "  - MATCH,DIRECT"].join("\n");
@@ -390,7 +386,6 @@ export async function getModuleInfo(): Promise<ModuleInfo> {
     author: parsed.author || "",
     description: parsed.description || "",
     updateJson: parsed.updateJson || "",
-    moduleAbi: parsed.moduleAbi || "",
   };
 }
 

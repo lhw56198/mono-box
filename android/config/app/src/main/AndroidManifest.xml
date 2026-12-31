@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="8" android:versionName="2.0.1">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+    <application android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher" android:label="Mono 配置编辑器" android:theme="@style/MonoTheme" android:allowBackup="false" android:usesCleartextTraffic="false" android:debuggable="false">
+        <activity android:name=".EditActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <activity-alias android:name=".NodeEditorActivity" android:targetActivity=".EditActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

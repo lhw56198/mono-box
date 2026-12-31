@@ -1,0 +1,22 @@
+#!/system/bin/sh
+. /data/adb/box/scripts/box.env
+# Prefer the running port if settings have not been applied yet.
+if [ -s "$run_path/effective.yaml" ]; then
+    port=$(sed -n 's/^external-controller: *127\.0\.0\.1:\([0-9]*\) *$/\1/p' "$run_path/effective.yaml")
+    case "$port" in ""|*[!0-9]*) ;; *) clash_api_port=$port;; esac
+fi
+case "$1" in
+ connections)
+    set -o pipefail
+    api_request GET /connections | base64
+    ;;
+ logs)
+    case "$2" in info|warning|debug|error) level=$2;; *) exit 2;; esac
+    api_request GET /version >/dev/null || exit 1
+    echo MONO_READY
+    curl -Nfs --noproxy '*' --max-time 12 --connect-timeout 3 -H "Authorization: Bearer $clash_api_secret" "http://127.0.0.1:$clash_api_port/logs?level=$level"
+    rc=$?
+    [ "$rc" = 0 ] || [ "$rc" = 28 ] || exit 1
+    ;;
+ *) exit 2;;
+esac

@@ -1,7 +1,6 @@
 id=mono_box
-name=Mono Box
-version=v6.5
-author=LufsX, CHIZI-0618
-description=Use mihomo on Android devices.
-actionIcon=icon.png
-webuiIcon=icon.png
+name=Mono Box Safe (v6.6.1 ARM64)
+version=v6.6.1-safe
+versionCode=202612311550
+author=LufsX, CHIZI-0618 (custom security revision)
+description=Unofficial hardened fork; verified pinned core, companion network callback, local-only API.

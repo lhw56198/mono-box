@@ -56,27 +56,13 @@ function splitConfigValueComment(value: string): { valuePart: string; commentPar
 
 export function stripConfigValue(value: string): string {
   const trimmed = splitConfigValueComment(value).valuePart.trim();
-  let result = "";
-  let quote: '"' | "'" | null = null;
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const char = trimmed[i];
-    if (quote === "'") {
-      if (char === "'") quote = null;
-      else result += char;
-    } else if (char === "\\" && i + 1 < trimmed.length) {
-      const next = trimmed[i + 1];
-      if (quote === '"' && !['$', '`', '"', "\\"].includes(next)) result += char;
-      else result += trimmed[++i];
-    } else if (quote === '"') {
-      if (char === '"') quote = null;
-      else result += char;
-    } else if (char === '"' || char === "'") {
-      quote = char;
-    } else {
-      result += char;
-    }
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed.slice(1, -1);
   }
-  return result;
+  if (trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
 }
 
 export function readConfigValue(content: string, key: string, fallback = ""): string {
@@ -173,10 +159,6 @@ export function parseBoxConfig(content: string): BoxConfigValues {
     targetCellular: readConfigValue(content, "target_cellular"),
     targetWifi: readConfigValue(content, "target_wifi"),
     targetWifiList: readConfigValue(content, "target_wifi_list"),
-    autoRecovery: readConfigValue(content, "auto_recovery", "false") === "true",
-    autoUpdateConfig: readConfigValue(content, "auto_update_config", "false") === "true",
-    configUpdateIntervalHours: Number(readConfigValue(content, "config_update_interval_hours", "24")),
-    configUpdateWifiOnly: readConfigValue(content, "config_update_wifi_only", "true") === "true",
   };
 }
 

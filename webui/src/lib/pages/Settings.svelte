@@ -38,9 +38,6 @@
   let currentVersion = $state("-");
   let currentVersionCode = $state("");
   let currentUpdateJson = $state("");
-  let currentModuleAbi = $state("");
-  let moduleInfoLoading = $state(true);
-  let moduleInfoError = $state("");
   let saveResetTimer: ReturnType<typeof setTimeout> | undefined;
   let homeLayout = $state(loadHomeLayoutSettings());
   let homeLayoutSaved = $state(false);
@@ -49,9 +46,7 @@
   let homeLayoutError = $state("");
   let homeLayoutSaveResetTimer: ReturnType<typeof setTimeout> | undefined;
   let homeLayoutResetStateTimer: ReturnType<typeof setTimeout> | undefined;
-  let mihomoConfigOpen = $state(false);
-  let mihomoConfigSection: CollapsibleSection | undefined;
-  let mihomoConfigSettings: MihomoConfigSettings | undefined;
+  let mihomoConfigOpen = $state(initialSettingsSectionState.mihomoConfig);
   let boxConfigOpen = $state(initialSettingsSectionState.boxConfig);
   let webUiSettingsOpen = $state(initialSettingsSectionState.webUi);
   let aboutOpen = $state(initialSettingsSectionState.about);
@@ -108,7 +103,6 @@
   }
 
   onMount(() => {
-    if (initialSettingsSectionState.mihomoConfig) void mihomoConfigSection?.expand();
     loadBoxConfig();
     loadModuleInfo();
   });
@@ -119,11 +113,6 @@
     if (homeLayoutResetStateTimer) clearTimeout(homeLayoutResetStateTimer);
     if (clashApiCheckResetTimer) clearTimeout(clashApiCheckResetTimer);
   });
-
-  async function loadMihomoConfigs() {
-    if (!mihomoConfigSettings) throw new Error("配置管理尚未就绪，请重试");
-    await mihomoConfigSettings.loadConfigs(true);
-  }
 
   function triggerSavedState() {
     boxConfigSaved = true;
@@ -205,23 +194,16 @@
   }
 
   async function loadModuleInfo() {
-    moduleInfoLoading = true;
-    moduleInfoError = "";
     try {
       const info = await actionApi.getModuleInfo();
       currentVersion = info.version || "-";
       currentVersionCode = info.versionCode || "";
       currentUpdateJson = info.updateJson || "";
-      currentModuleAbi = info.moduleAbi || "";
     } catch (e) {
       console.error("Failed to load module info:", e);
-      moduleInfoError = (e instanceof Error ? e.message : String(e)) || "无法读取 module.prop";
       currentVersion = "-";
       currentVersionCode = "";
       currentUpdateJson = "";
-      currentModuleAbi = "";
-    } finally {
-      moduleInfoLoading = false;
     }
   }
 
@@ -283,8 +265,8 @@
 </script>
 
 <div class="max-w-3xl mx-auto px-4 py-6 min-h-full flex flex-col gap-6">
-  <CollapsibleSection bind:this={mihomoConfigSection} title="Mihomo 配置管理" controls="mihomo-config-settings" keepMounted beforeopen={loadMihomoConfigs} bind:open={mihomoConfigOpen} onchange={(open) => saveSettingsSectionState({ mihomoConfig: open })}>
-    <MihomoConfigSettings bind:this={mihomoConfigSettings} />
+  <CollapsibleSection title="Mihomo 配置管理" controls="mihomo-config-settings" bind:open={mihomoConfigOpen} onchange={(open) => saveSettingsSectionState({ mihomoConfig: open })}>
+    <MihomoConfigSettings />
   </CollapsibleSection>
 
   <CollapsibleSection title="box.config 配置" controls="box-config-settings" bind:open={boxConfigOpen} onchange={(open) => saveSettingsSectionState({ boxConfig: open })}>
@@ -296,6 +278,6 @@
   </CollapsibleSection>
 
   <CollapsibleSection title="关于" controls="about-settings" delay={80} bind:open={aboutOpen} onchange={(open) => saveSettingsSectionState({ about: open })}>
-    <AboutSettings {currentVersion} {currentVersionCode} {currentUpdateJson} {currentModuleAbi} {moduleInfoLoading} {moduleInfoError} onreloadmodule={loadModuleInfo} onopen={openSupportLink} />
+    <AboutSettings {currentVersion} {currentVersionCode} {currentUpdateJson} onopen={openSupportLink} />
   </CollapsibleSection>
 </div>
